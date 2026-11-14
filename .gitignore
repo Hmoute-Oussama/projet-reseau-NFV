@@ -1,0 +1,17 @@
+# NFV Projet Reseau - .gitignore
+
+# Secrets
+.env
+
+# Docker generated data
+proxy/certs/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editors
+.vscode/
+.idea/
+*.swp
