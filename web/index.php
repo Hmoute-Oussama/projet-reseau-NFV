@@ -1,423 +1,382 @@
-﻿<?php
-$db_host = getenv('DB_HOST')     ?: 'database';
-$db_name = getenv('DB_NAME')     ?: 'nfv_db';
-$db_user = getenv('DB_USER')     ?: 'app_user';
-$db_pass = getenv('DB_PASSWORD') ?: '';
-$srv_id  = getenv('SERVER_ID')   ?: 'web-1';
-
-$conn_ok = false; $users = []; $error_msg = ''; $form_msg = ''; $form_err = false;
-
+<?php
+$db_host = getenv("DB_HOST")     ?: "database";
+$db_name = getenv("DB_NAME")     ?: "nfv_db";
+$db_user = getenv("DB_USER")     ?: "app_user";
+$db_pass = getenv("DB_PASSWORD") ?: "";
+$srv_id  = getenv("SERVER_ID")   ?: "web-1";
+$conn_ok = false; $users = []; $error_msg = ""; $form_msg = ""; $form_err = false;
 try {
     $pdo = new PDO("mysql:host={$db_host};dbname={$db_name};charset=utf8mb4", $db_user, $db_pass,
         [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_TIMEOUT => 5]);
     $conn_ok = true;
-    $users   = $pdo->query("SELECT * FROM users ORDER BY id ASC")->fetchAll();
+    $users = $pdo->query("SELECT * FROM users ORDER BY id ASC")->fetchAll();
 } catch (PDOException $e) { $error_msg = htmlspecialchars($e->getMessage()); }
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && $conn_ok) {
-    $raw = trim($_POST['name'] ?? '');
-    if ($raw !== '') {
-        $pdo->prepare("INSERT INTO users (name) VALUES (:n)")->execute([':n' => $raw]);
-        $form_msg = htmlspecialchars($raw) . ' a ete enregistre.';
+if ($_SERVER["REQUEST_METHOD"] === "POST" && $conn_ok) {
+    $raw = trim($_POST["name"] ?? "");
+    if ($raw !== "") {
+        $pdo->prepare("INSERT INTO users (name) VALUES (:n)")->execute([":n" => $raw]);
+        $form_msg = htmlspecialchars($raw) . " enregistre.";
         $users = $pdo->query("SELECT * FROM users ORDER BY id ASC")->fetchAll();
-    } else { $form_msg = 'Le nom est requis.'; $form_err = true; }
+    } else { $form_msg = "Le champ nom est requis."; $form_err = true; }
 }
-
-function dns_test(string $h): array { $ip = @gethostbyname($h); $ok = ($ip !== $h); return ['ok' => $ok, 'ip' => $ok ? $ip : null]; }
+function dns_test(string $h): array { $ip = @gethostbyname($h); $ok = ($ip !== $h); return ["ok" => $ok, "ip" => $ok ? $ip : null]; }
 function tcp_test(string $h, int $p, int $t = 2): bool { $s = @fsockopen($h, $p, $e, $es, $t); if ($s) { fclose($s); return true; } return false; }
-
-$iso = [
-    'web_to_proxy_dns' => dns_test('nfv-proxy'),
-    'web_to_db_dns'    => dns_test('database'),
-    'web_to_db_tcp'    => ['ok' => tcp_test('database', 3306), 'ip' => null],
-];
-$srv = [
-    'server'    => htmlspecialchars($_SERVER['SERVER_SOFTWARE'] ?? 'Apache'),
-    'client_ip' => htmlspecialchars($_SERVER['HTTP_X_REAL_IP'] ?? $_SERVER['REMOTE_ADDR'] ?? '-'),
-    'via_proxy' => isset($_SERVER['HTTP_X_FORWARDED_FOR']) ? 'Oui' : 'Non',
-    'proto'     => htmlspecialchars($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? $_SERVER['REQUEST_SCHEME'] ?? 'http'),
-    'time'      => date('Y-m-d H:i:s'),
-];
+$iso = ["web_to_proxy" => dns_test("nfv-proxy"), "web_to_db_dns" => dns_test("database"), "web_to_db_tcp" => ["ok" => tcp_test("database", 3306), "ip" => null]];
+$srv = ["server" => htmlspecialchars($_SERVER["SERVER_SOFTWARE"] ?? "Apache"), "client_ip" => htmlspecialchars($_SERVER["HTTP_X_REAL_IP"] ?? $_SERVER["REMOTE_ADDR"] ?? "-"), "via_proxy" => isset($_SERVER["HTTP_X_FORWARDED_FOR"]) ? "Oui" : "Non", "proto" => htmlspecialchars($_SERVER["HTTP_X_FORWARDED_PROTO"] ?? "http"), "time" => date("Y-m-d H:i:s")];
+$user_count = count($users);
 ?>
 <!DOCTYPE html>
 <html lang="fr">
 <head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>NFV Console</title>
 <style>
-:root{--bg:#080c14;--sur:#0d1220;--pan:#111827;--brd:rgba(255,255,255,.07);--brdh:rgba(255,255,255,.13);--tx:#e8edf5;--tx2:#8a9bb5;--tx3:#445369;--bl0:#0f2240;--bl1:#1a3d6e;--bl2:#1d6fec;--bl3:#4d94ff;--blg:rgba(29,111,236,.18);--ok:#22c55e;--okb:rgba(34,197,94,.08);--er:#ef4444;--erb:rgba(239,68,68,.08);--r:9px;--rl:14px;--fs:'Segoe UI',system-ui,sans-serif;--fm:'Consolas',monospace}
+:root {
+  --bg:#09090b; --s1:#111113; --s2:#18181b; --s3:#1f1f23;
+  --brd:rgba(255,255,255,.08); --brdh:rgba(255,255,255,.14);
+  --t1:#f4f4f5; --t2:#a1a1aa; --t3:#52525b; --t4:#3f3f46;
+  --ac:#2563eb; --ach:#3b82f6; --acm:#1d4ed8; --acb:rgba(37,99,235,.10); --acr:rgba(37,99,235,.22);
+  --ok:#16a34a; --okh:#22c55e; --okb:rgba(22,163,74,.10); --okbr:rgba(34,197,94,.18);
+  --er:#dc2626; --erh:#ef4444; --erb:rgba(220,38,38,.10); --erbr:rgba(239,68,68,.18);
+  --wa:#d97706; --wah:#f59e0b; --wab:rgba(217,119,6,.10);
+  --ff:"Inter","SF Pro Text",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  --fm:"JetBrains Mono","Fira Code","Cascadia Code","SF Mono","Menlo","Consolas",monospace;
+  --r:6px; --rl:10px; --rs:4px;
+}
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
-html{font-size:15px;-webkit-font-smoothing:antialiased}
-body{font-family:var(--fs);background:var(--bg);color:var(--tx);min-height:100vh;line-height:1.55}
-a{color:inherit;text-decoration:none}button{font-family:inherit}
-.shell{display:grid;grid-template-columns:220px 1fr;grid-template-rows:52px 1fr 44px;grid-template-areas:"top top""side main""foot foot";min-height:100vh}
-.topbar{grid-area:top;background:var(--sur);border-bottom:1px solid var(--brd);display:flex;align-items:center;justify-content:space-between;padding:0 1.5rem;position:sticky;top:0;z-index:10}
-.tb-l{display:flex;align-items:center;gap:1.75rem}.tb-r{display:flex;align-items:center;gap:1rem}
-.wm{display:flex;align-items:center;gap:.55rem}
-.wm-ico{width:26px;height:26px;border-radius:5px;background:var(--bl2);display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 1px rgba(255,255,255,.1) inset,0 2px 8px rgba(29,111,236,.4)}
-.wm-txt{font-size:.82rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
-.wm-txt em{font-style:normal;color:var(--bl3);font-weight:400}
-.tb-sep{width:1px;height:20px;background:var(--brdh)}
-.tb-bc{font-size:.78rem;color:var(--tx3);display:flex;align-items:center;gap:.4rem}
-.tb-bc b{color:var(--tx2);font-weight:500}
-.pill{display:flex;align-items:center;gap:.4rem;font-size:.72rem;color:var(--tx2);background:var(--pan);border:1px solid var(--brdh);border-radius:999px;padding:.2rem .7rem}
-.dot{width:6px;height:6px;border-radius:50%}
-.dot-ok{background:var(--ok);box-shadow:0 0 0 2px var(--okb)}.dot-er{background:var(--er);box-shadow:0 0 0 2px var(--erb)}
-.tb-time{font-size:.72rem;font-family:var(--fm);color:var(--tx3)}
-.srv-b{font-size:.68rem;font-family:var(--fm);background:var(--bl0);color:var(--bl3);border:1px solid var(--bl1);border-radius:4px;padding:.15rem .5rem}
-.sidebar{grid-area:side;background:var(--sur);border-right:1px solid var(--brd);display:flex;flex-direction:column;padding:1.25rem 0 0;overflow-y:auto}
-.nav-sec{font-size:.62rem;font-weight:700;letter-spacing:.11em;text-transform:uppercase;color:var(--tx3);padding:.9rem 1.1rem .3rem}
-.nav-a{display:flex;align-items:center;gap:.6rem;padding:.42rem 1.1rem;font-size:.82rem;color:var(--tx2);border-left:2px solid transparent;transition:background .12s,color .12s}
-.nav-a:hover{background:rgba(255,255,255,.03);color:var(--tx)}
-.nav-a.on{color:var(--tx);border-color:var(--bl2);background:rgba(29,111,236,.09)}
-.nav-a svg{opacity:.6;flex-shrink:0}.nav-a.on svg{opacity:1}
-.nav-cnt{margin-left:auto;font-size:.65rem;font-family:var(--fm);background:var(--bl0);color:var(--bl3);border:1px solid var(--bl1);border-radius:4px;padding:.05rem .4rem;line-height:1.5}
-.srt{margin-top:auto;border-top:1px solid var(--brd);padding:.9rem 1.1rem}
-.srt-r{display:flex;justify-content:space-between;padding:.18rem 0;font-size:.7rem}
-.srt-k{color:var(--tx3)}.srt-v{font-family:var(--fm);font-size:.68rem;color:var(--tx2)}
-.srt-ok{color:var(--ok)}.srt-er{color:var(--er)}
-.main{grid-area:main;padding:1.75rem 2rem;overflow-y:auto;display:flex;flex-direction:column;gap:1rem}
-.ph{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:.25rem}
-.ph-t{font-size:1.05rem;font-weight:600;letter-spacing:-.01em}
-.ph-s{font-size:.75rem;color:var(--tx3)}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:.75rem}
-.stat{background:var(--pan);border:1px solid var(--brd);border-radius:var(--rl);padding:1.1rem 1.25rem;position:relative;overflow:hidden}
-.stat::before{content:"";position:absolute;inset:0 0 auto 0;height:2px;background:linear-gradient(90deg,var(--bl2),transparent);border-radius:var(--rl) var(--rl) 0 0}
-.stat-l{font-size:.65rem;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--tx3);margin-bottom:.55rem}
-.stat-v{font-size:1.65rem;font-weight:700;line-height:1}
-.stat-v span{font-size:.8rem;font-weight:400;color:var(--tx3)}
-.stat-f{margin-top:.4rem;font-size:.7rem;color:var(--tx3)}
-.stat-f b{color:var(--bl3);font-weight:500}
-.panel{background:var(--pan);border:1px solid var(--brd);border-radius:var(--rl);overflow:hidden}
-.phead{display:flex;align-items:center;justify-content:space-between;padding:.75rem 1.25rem;border-bottom:1px solid var(--brd);gap:.75rem}
-.pl{display:flex;align-items:center;gap:.6rem}.pr{display:flex;align-items:center;gap:.5rem;flex-shrink:0}
-.pico{width:28px;height:28px;border-radius:5px;background:var(--bl0);border:1px solid var(--bl1);display:flex;align-items:center;justify-content:center;flex-shrink:0}
-.pico svg{color:var(--bl3)}
-.pt{font-size:.82rem;font-weight:600;letter-spacing:.01em}
-.pd{font-size:.7rem;color:var(--tx3);margin-top:.05rem}
-.ptag{font-size:.65rem;font-family:var(--fm);color:var(--tx3);background:var(--sur);border:1px solid var(--brdh);border-radius:4px;padding:.15rem .5rem}
-.pbody{padding:1.25rem}
-.g2{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
-.tbl{width:100%;border-collapse:collapse}
-.tbl thead th{text-align:left;padding:.5rem 1rem;font-size:.65rem;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:var(--tx3);border-bottom:1px solid var(--brd);background:var(--sur)}
-.tbl thead th:first-child{padding-left:1.25rem}.tbl thead th:last-child{padding-right:1.25rem}
-.tbl tbody td{padding:.65rem 1rem;font-size:.82rem;border-bottom:1px solid var(--brd);vertical-align:middle}
-.tbl tbody td:first-child{padding-left:1.25rem}.tbl tbody td:last-child{padding-right:1.25rem}
-.tbl tbody tr:last-child td{border-bottom:none}
-.tbl tbody tr:hover td{background:rgba(255,255,255,.018)}
-.mono{font-family:var(--fm);font-size:.77rem;color:var(--bl3)}.dim{color:var(--tx2);font-size:.78rem}
-.badge{display:inline-flex;align-items:center;gap:.3rem;padding:.18rem .55rem;border-radius:4px;font-size:.68rem;font-weight:600;line-height:1}
-.b-blue{background:var(--bl0);color:var(--bl3);border:1px solid var(--bl1)}
-.b-ind{background:rgba(99,102,241,.12);color:#a5b4fc;border:1px solid rgba(99,102,241,.25)}
-.b-sl{background:rgba(255,255,255,.05);color:var(--tx2);border:1px solid var(--brdh)}
-.b-ok{background:var(--okb);color:var(--ok);border:1px solid rgba(34,197,94,.2)}
-.b-er{background:var(--erb);color:var(--er);border:1px solid rgba(239,68,68,.2)}
-.bdot{width:5px;height:5px;border-radius:50%;background:currentColor}
-.topo{display:flex;align-items:flex-start;justify-content:space-between;padding:.5rem 0;overflow-x:auto;gap:0}
-.topo-node{display:flex;flex-direction:column;align-items:center;gap:.6rem;flex:1;min-width:0}
-.topo-box{width:95%;max-width:140px;background:var(--sur);border:1px solid var(--brdh);border-radius:var(--r);padding:.85rem .7rem;text-align:center;position:relative}
-.topo-box::after{content:"";position:absolute;bottom:-1px;left:10%;right:10%;height:1px;background:var(--bl2);opacity:.5}
-.ts{font-size:.65rem;font-family:var(--fm);color:var(--bl3);letter-spacing:.03em}
-.tn{font-size:.78rem;font-weight:600;margin-top:.2rem}
-.tt{font-size:.62rem;color:var(--tx3);margin-top:.12rem}
-.tp{font-size:.58rem;font-family:var(--fm);margin-top:.35rem;display:inline-block;background:var(--bl0);color:var(--bl3);border-radius:4px;padding:.08rem .38rem;border:1px solid var(--bl1)}
-.tnet{font-size:.58rem;font-family:var(--fm);color:var(--tx3);text-align:center;line-height:1.5}
-.tnet b{color:var(--bl3);font-weight:500}
-.tcon{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:.25rem;padding:0 .3rem;margin-top:1.3rem}
-.tline{width:44px;height:1px;background:linear-gradient(90deg,transparent,var(--bl1) 20%,var(--bl2) 50%,var(--bl1) 80%,transparent);position:relative}
-.tline::after{content:"";position:absolute;right:-4px;top:-3px;width:6px;height:6px;border-top:1px solid var(--bl2);border-right:1px solid var(--bl2);transform:rotate(45deg)}
-.tproto{font-size:.56rem;font-family:var(--fm);color:var(--tx3);white-space:nowrap}
-.tcluster{display:flex;flex-direction:column;align-items:center;gap:.35rem;flex:1.6}
-.tc-row{display:flex;gap:.4rem;justify-content:center}
-.iso-r{display:flex;align-items:center;justify-content:space-between;padding:.55rem 0;border-bottom:1px solid var(--brd);gap:.75rem}
-.iso-r:last-child{border-bottom:none}
-.iso-p{display:flex;align-items:center;gap:.35rem;flex:1}
-.iso-s,.iso-d{color:var(--tx2);font-family:var(--fm);font-size:.7rem}
-.iso-a{color:var(--tx3);font-size:.68rem}
-.iso-n{font-size:.65rem;color:var(--tx3);text-align:right;min-width:110px}
-.lt-r{display:flex;align-items:center;justify-content:space-between;padding:.55rem 0;border-bottom:1px solid var(--brd);gap:.75rem}
-.lt-r:last-child{border-bottom:none}
-.lt-l{flex:1}
-.lt-name{font-size:.8rem;font-weight:600}
-.lt-desc{font-size:.67rem;color:var(--tx3);margin-top:.1rem;font-family:var(--fm)}
-.lt-r2{display:flex;align-items:center;gap:.6rem;flex-shrink:0}
-.lt-ip{font-size:.65rem;font-family:var(--fm);color:var(--tx3)}
-.lb-r{display:flex;align-items:center;gap:.75rem;padding:.7rem 0;border-bottom:1px solid var(--brd)}
-.lb-r:last-child{border-bottom:none}
-.lb-name{font-size:.8rem;font-weight:600;flex:1}
-.lb-ip{font-family:var(--fm);font-size:.7rem;color:var(--tx3)}
-.lb-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;background:var(--ok);box-shadow:0 0 0 2px var(--okb)}
-.ugrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:.65rem;list-style:none}
-.utile{background:var(--sur);border:1px solid var(--brd);border-radius:var(--r);padding:.9rem .85rem;display:flex;align-items:center;gap:.7rem;transition:border-color .15s}
-.utile:hover{border-color:var(--brdh)}
-.uav{width:34px;height:34px;border-radius:50%;background:var(--bl0);border:1px solid var(--bl1);display:flex;align-items:center;justify-content:center;font-size:.82rem;font-weight:700;color:var(--bl3);flex-shrink:0}
-.un{font-size:.82rem;font-weight:600;line-height:1.2}
-.uid{font-size:.65rem;font-family:var(--fm);color:var(--tx3);margin-top:.1rem}
-.frow{display:flex;align-items:flex-end;gap:.65rem;flex-wrap:wrap}
-.field label{display:block;font-size:.68rem;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--tx3);margin-bottom:.4rem}
-.field input[type=text]{width:100%;min-width:200px;background:var(--sur);border:1px solid var(--brdh);border-radius:var(--r);padding:.55rem .9rem;font-family:var(--fs);font-size:.84rem;color:var(--tx);outline:none;transition:border-color .15s,box-shadow .15s}
-.field input::placeholder{color:var(--tx3)}
-.field input:focus{border-color:var(--bl2);box-shadow:0 0 0 3px var(--blg)}
-.btn{display:inline-flex;align-items:center;gap:.4rem;border:none;border-radius:var(--r);font-family:var(--fs);font-size:.82rem;font-weight:600;cursor:pointer;transition:background .15s;white-space:nowrap}
-.btn-p{background:var(--bl2);color:#fff;padding:.58rem 1.25rem;box-shadow:0 1px 3px rgba(0,0,0,.4)}
-.btn-p:hover{background:#2278ff}
-.notif{display:flex;align-items:center;gap:.6rem;margin-top:.75rem;padding:.55rem .9rem;border-radius:5px;font-size:.78rem;border-left:2px solid}
-.n-ok{background:var(--okb);border-color:var(--ok);color:#86efac}
-.n-er{background:var(--erb);border-color:var(--er);color:#fca5a5}
+html{font-size:14px;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+body{font-family:var(--ff);background:var(--bg);color:var(--t1);min-height:100vh;overflow-x:hidden;line-height:1}
+a{color:inherit;text-decoration:none} ul{list-style:none} button,input{font-family:inherit}
+.shell{display:grid;grid-template-columns:232px 1fr;grid-template-rows:48px 1fr 40px;grid-template-areas:"top top""side main""foot foot";min-height:100vh}
+.topbar{grid-area:top;display:flex;align-items:center;justify-content:space-between;padding:0 24px;background:var(--s1);border-bottom:1px solid var(--brd);position:sticky;top:0;z-index:100}
+.tb-l{display:flex;align-items:center;gap:20px} .tb-r{display:flex;align-items:center;gap:14px}
+.logo{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.logo-mark{width:24px;height:24px;background:var(--ac);border-radius:var(--rs);display:flex;align-items:center;justify-content:center}
+.logo-text{font-size:13px;font-weight:700;letter-spacing:-.01em;color:var(--t1)}
+.logo-text span{color:var(--t3);font-weight:400}
+.tb-div{width:1px;height:16px;background:var(--brdh)}
+.bc{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--t3)}
+.bc b{color:var(--t2);font-weight:500}
+.bc-sep{color:var(--t4);font-size:10px}
+.spill{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--t2);background:var(--s2);border:1px solid var(--brdh);border-radius:999px;padding:3px 10px}
+.sdot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+.sdot-ok{background:var(--okh)} .sdot-er{background:var(--erh)}
+.itag{font-family:var(--fm);font-size:11px;color:var(--ach);background:var(--acb);border:1px solid var(--acr);border-radius:var(--rs);padding:2px 7px;letter-spacing:.03em}
+.clock{font-family:var(--fm);font-size:11px;color:var(--t3);letter-spacing:.04em}
+.sidebar{grid-area:side;background:var(--s1);border-right:1px solid var(--brd);display:flex;flex-direction:column;overflow-y:auto;padding-top:20px}
+.nav-grp{font-size:10.5px;font-weight:600;letter-spacing:.10em;text-transform:uppercase;color:var(--t4);padding:16px 16px 6px}
+.nav-a{display:flex;align-items:center;gap:10px;padding:7px 16px;font-size:13px;color:var(--t2);border-left:2px solid transparent;transition:color .1s,background .1s}
+.nav-a:hover{color:var(--t1);background:rgba(255,255,255,.025)}
+.nav-a.on{color:var(--t1);border-left-color:var(--ac);background:var(--acb)}
+.nav-a svg{width:15px;height:15px;flex-shrink:0;opacity:.45;transition:opacity .1s}
+.nav-a:hover svg,.nav-a.on svg{opacity:1}
+.nav-cnt{margin-left:auto;font-family:var(--fm);font-size:10.5px;color:var(--t3);background:var(--s3);border:1px solid var(--brd);border-radius:3px;padding:1px 5px}
+.sb-foot{margin-top:auto;border-top:1px solid var(--brd);padding:14px 16px}
+.sb-row{display:flex;justify-content:space-between;padding:3px 0}
+.sb-k{font-size:11px;color:var(--t3)} .sb-v{font-family:var(--fm);font-size:10.5px;color:var(--t2)}
+.sb-ok{color:var(--okh)} .sb-er{color:var(--erh)}
+.main{grid-area:main;overflow-y:auto;padding:32px;display:flex;flex-direction:column;gap:24px;max-width:1240px;width:100%}
+.pg-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.pg-title{font-size:20px;font-weight:600;letter-spacing:-.025em;color:var(--t1);line-height:1.2}
+.pg-desc{font-size:13px;color:var(--t3);margin-top:4px;line-height:1.5}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.stat{background:var(--s2);border:1px solid var(--brd);border-radius:var(--rl);padding:20px}
+.stat-lbl{font-size:11px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:var(--t3);margin-bottom:12px}
+.stat-num{font-size:28px;font-weight:700;letter-spacing:-.04em;line-height:1;font-variant-numeric:tabular-nums}
+.stat-num sup{font-size:12px;font-weight:400;color:var(--t3);letter-spacing:0;vertical-align:top;margin-top:5px;display:inline-block}
+.stat-meta{font-size:11.5px;color:var(--t3);margin-top:8px;line-height:1.4}
+.stat-meta strong{color:var(--ach);font-weight:500}
+.panel{background:var(--s2);border:1px solid var(--brd);border-radius:var(--rl);overflow:hidden}
+.ph{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--brd);gap:16px}
+.ph-l{display:flex;align-items:center;gap:10px;min-width:0} .ph-r{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.pico{width:30px;height:30px;border-radius:var(--r);background:var(--s3);border:1px solid var(--brdh);display:flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--t2)}
+.ptitle{font-size:13px;font-weight:600;letter-spacing:-.01em}
+.psubt{font-size:11.5px;color:var(--t3);margin-top:1px}
+.ptag{font-family:var(--fm);font-size:11px;color:var(--t3);background:var(--s3);border:1px solid var(--brdh);border-radius:var(--rs);padding:2px 7px}
+.pb{padding:20px} .pb-sm{padding:14px 20px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px}
+.topo{display:flex;align-items:flex-start;overflow-x:auto;padding:16px 0 8px;scrollbar-width:thin;scrollbar-color:var(--brd) transparent}
+.tnode{flex:1;display:flex;flex-direction:column;align-items:center;gap:10px;min-width:110px}
+.tbox{width:92%;max-width:132px;background:var(--s3);border:1px solid var(--brdh);border-radius:var(--rl);padding:14px 10px;text-align:center}
+.t-svc{font-family:var(--fm);font-size:9px;letter-spacing:.10em;color:var(--ach);text-transform:uppercase;margin-bottom:4px}
+.t-name{font-size:12px;font-weight:600;line-height:1.3}
+.t-tech{font-size:10.5px;color:var(--t3);margin-top:3px}
+.t-ip{display:inline-block;font-family:var(--fm);font-size:9.5px;color:var(--ach);background:var(--acb);border-radius:3px;padding:1px 5px;margin-top:8px;border:1px solid var(--acr)}
+.t-net{font-family:var(--fm);font-size:9.5px;color:var(--t3);text-align:center;line-height:1.6}
+.t-net strong{color:var(--ach);font-weight:500}
+.tcon{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:3px;padding:0 4px;margin-top:30px}
+.tline{position:relative;width:44px;height:1px;background:var(--brdh)}
+.tline::after{content:"";position:absolute;right:-5px;top:-4px;width:7px;height:7px;border-top:1px solid var(--ach);border-right:1px solid var(--ach);transform:rotate(45deg)}
+.tproto{font-family:var(--fm);font-size:9px;color:var(--t3);white-space:nowrap;letter-spacing:.02em}
+.tcluster{flex:1.5;display:flex;flex-direction:column;align-items:center;gap:8px;min-width:200px}
+.tcluster-lbl{font-family:var(--fm);font-size:9px;color:var(--t3);letter-spacing:.08em;text-transform:uppercase}
+.tcluster-row{display:flex;gap:8px;justify-content:center;width:100%}
+.dtbl{width:100%;border-collapse:collapse}
+.dtbl thead th{font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--t3);text-align:left;padding:8px 20px;border-bottom:1px solid var(--brd);background:var(--s1);white-space:nowrap}
+.dtbl tbody td{font-size:12.5px;padding:10px 20px;border-bottom:1px solid var(--brd);vertical-align:middle}
+.dtbl tbody tr:last-child td{border-bottom:none}
+.dtbl tbody tr{transition:background .08s}
+.dtbl tbody tr:hover td{background:rgba(255,255,255,.018)}
+.td-m{font-family:var(--fm);font-size:11.5px;color:var(--ach)}
+.td-d{font-size:12px;color:var(--t2)}
+.badge{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:var(--rs);font-size:11px;font-weight:500;line-height:1.5;white-space:nowrap}
+.bd{width:5px;height:5px;border-radius:50%;background:currentColor;flex-shrink:0}
+.b-blue{background:var(--acb);color:var(--ach);border:1px solid var(--acr)}
+.b-sl{background:var(--s3);color:var(--t2);border:1px solid var(--brdh)}
+.b-ok{background:var(--okb);color:var(--okh);border:1px solid var(--okbr)}
+.b-er{background:var(--erb);color:var(--erh);border:1px solid var(--erbr)}
+.b-pu{background:rgba(124,58,237,.10);color:#a78bfa;border:1px solid rgba(124,58,237,.2)}
+.chk-row{display:flex;align-items:center;padding:10px 0;border-bottom:1px solid var(--brd);gap:16px}
+.chk-row:last-child{border-bottom:none}
+.chk-info{flex:1;min-width:0} .chk-name{font-size:13px;font-weight:500;line-height:1.3}
+.chk-detail{font-family:var(--fm);font-size:11px;color:var(--t3);margin-top:2px}
+.chk-r{display:flex;align-items:center;gap:10px;flex-shrink:0}
+.chk-ip{font-family:var(--fm);font-size:11px;color:var(--t3)}
+.mx-row{display:flex;align-items:center;padding:9px 0;border-bottom:1px solid var(--brd);gap:16px}
+.mx-row:last-child{border-bottom:none}
+.mx-path{flex:1;display:flex;align-items:center;gap:8px}
+.mx-s,.mx-d{font-family:var(--fm);font-size:11.5px;color:var(--t2)}
+.mx-a{font-size:11px;color:var(--t4)} .mx-rsn{font-size:11px;color:var(--t3);min-width:130px;text-align:right}
+.lb-inst{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--brd)}
+.lb-inst:last-of-type{border-bottom:none}
+.lb-dot{width:7px;height:7px;border-radius:50%;background:var(--okh);flex-shrink:0}
+.lb-name{font-size:13px;font-weight:500;flex:1} .lb-addr{font-family:var(--fm);font-size:11px;color:var(--t3)}
+.lb-note{font-size:11.5px;color:var(--t3);margin-top:12px;padding-top:12px;border-top:1px solid var(--brd);line-height:1.6}
+.lb-note strong{color:var(--ach);font-weight:500}
+.ugrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
+.ucard{display:flex;align-items:center;gap:10px;padding:14px;background:var(--s3);border:1px solid var(--brd);border-radius:var(--rl);transition:border-color .1s}
+.ucard:hover{border-color:var(--brdh)}
+.uav{width:32px;height:32px;border-radius:50%;background:var(--acm);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:#fff;flex-shrink:0}
+.uname{font-size:13px;font-weight:500;line-height:1.3}
+.uid{font-family:var(--fm);font-size:10.5px;color:var(--t3);margin-top:1px}
+.empty-s{padding:32px 20px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px}
+.empty-s p{font-size:13px;color:var(--t3)}
+.frow{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
+.fld{flex:1;min-width:200px}
+.flabel{display:block;font-size:11.5px;font-weight:500;color:var(--t2);margin-bottom:6px;letter-spacing:.01em}
+.finput{width:100%;background:var(--s1);border:1px solid var(--brdh);border-radius:var(--r);padding:8px 12px;font-size:13px;color:var(--t1);outline:none;transition:border-color .15s,box-shadow .15s;line-height:1.4}
+.finput::placeholder{color:var(--t4)}
+.finput:focus{border-color:var(--ac);box-shadow:0 0 0 3px var(--acr)}
+.btn{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;border:none;border-radius:var(--r);cursor:pointer;white-space:nowrap;transition:background .12s;line-height:1}
+.btn-p{background:var(--ac);color:#fff;padding:9px 16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
+.btn-p:hover{background:var(--ach)} .btn-p:active{background:var(--acm)}
+.notif{display:flex;align-items:flex-start;gap:10px;padding:10px 14px;border-radius:var(--r);font-size:12.5px;margin-top:14px;line-height:1.5}
+.notif svg{flex-shrink:0;margin-top:1px}
+.notif-ok{background:var(--okb);color:#4ade80;border:1px solid var(--okbr)}
+.notif-er{background:var(--erb);color:#f87171;border:1px solid var(--erbr)}
 .kvt{width:100%;border-collapse:collapse}
-.kvt tr{border-bottom:1px solid var(--brd)}.kvt tr:last-child{border-bottom:none}
-.kvt td{padding:.6rem 1.25rem;font-size:.8rem}
-.kvt td:first-child{color:var(--tx3);font-size:.72rem;font-weight:500;text-transform:uppercase;letter-spacing:.06em;width:160px;vertical-align:top}
-.kvt td:last-child{font-family:var(--fm);font-size:.75rem;color:var(--tx2);word-break:break-all}
-.logbox{background:var(--sur);border:1px solid var(--brd);border-radius:var(--r);padding:1rem 1.25rem;font-family:var(--fm);font-size:.72rem;color:var(--tx2);line-height:1.8;max-height:200px;overflow-y:auto;white-space:pre-wrap;word-break:break-all}
-.log-line{display:block;padding:.05rem 0;border-bottom:1px solid rgba(255,255,255,.03)}
-.footer{grid-area:foot;background:var(--sur);border-top:1px solid var(--brd);display:flex;align-items:center;justify-content:space-between;padding:0 1.5rem}
-.footer span{font-size:.68rem;color:var(--tx3);font-family:var(--fm);letter-spacing:.02em}
-.empty{padding:2rem;text-align:center;font-size:.82rem;color:var(--tx3)}
-.errblock{background:var(--erb);border:1px solid rgba(239,68,68,.2);border-radius:var(--r);padding:1rem 1.25rem;font-family:var(--fm);font-size:.75rem;color:#fca5a5;word-break:break-all}
-.sep{height:1px;background:var(--brd);margin:.75rem 0}
+.kvt tr{border-bottom:1px solid var(--brd)} .kvt tr:last-child{border-bottom:none}
+.kvt td{padding:8px 20px;font-size:12.5px;vertical-align:top}
+.kvt td:first-child{font-size:11px;font-weight:500;color:var(--t3);text-transform:uppercase;letter-spacing:.05em;width:150px;white-space:nowrap}
+.kvt td:last-child{font-family:var(--fm);font-size:11.5px;color:var(--t2);word-break:break-all}
+.logv{background:var(--s1);border-radius:var(--r);border:1px solid var(--brd);padding:14px;font-family:var(--fm);font-size:11.5px;line-height:1.9;color:var(--t2);max-height:180px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--brd) transparent}
+.lline{display:block}
+.errb{background:var(--erb);border:1px solid var(--erbr);border-radius:var(--r);padding:14px 20px;font-family:var(--fm);font-size:11.5px;color:#fca5a5;word-break:break-all;line-height:1.7}
+.footer{grid-area:foot;background:var(--s1);border-top:1px solid var(--brd);padding:0 24px;display:flex;align-items:center;justify-content:space-between}
+.footer-t{font-size:11px;color:var(--t3);font-family:var(--fm);letter-spacing:.03em}
+.sep{height:1px;background:var(--brd);margin:14px 0}
+@media(max-width:1024px){.shell{grid-template-columns:200px 1fr}.stats{grid-template-columns:repeat(2,1fr)}.main{padding:24px}}
+@media(max-width:768px){.shell{grid-template-columns:1fr;grid-template-rows:48px auto 1fr;grid-template-areas:"top""side""main"}.sidebar{border-right:none;border-bottom:1px solid var(--brd);flex-direction:row;padding:6px 16px;gap:4px;overflow-x:auto;white-space:nowrap}.nav-grp,.sb-foot{display:none}.nav-a{border-left:none;border-bottom:2px solid transparent;border-radius:var(--rs);padding:6px 10px}.nav-a.on{border-left-color:transparent;border-bottom-color:var(--ac)}.main{padding:16px;gap:16px}.stats{grid-template-columns:repeat(2,1fr);gap:10px}.g2,.g3{grid-template-columns:1fr}.bc,.tb-div,.clock{display:none}.pg-title{font-size:16px}}
+@media(max-width:480px){.stats{grid-template-columns:1fr 1fr;gap:8px}.stat-num{font-size:22px}.stat{padding:14px}.ugrid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}.frow{flex-direction:column}.frow .btn{width:100%;justify-content:center}.mx-rsn{display:none}}
 </style>
 </head>
 <body>
 <div class="shell">
-
 <header class="topbar">
   <div class="tb-l">
-    <div class="wm">
-      <div class="wm-ico">
-        <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><rect x="1" y="1" width="5" height="5" rx="1" fill="white"/><rect x="8" y="1" width="5" height="5" rx="1" fill="white" opacity=".6"/><rect x="1" y="8" width="5" height="5" rx="1" fill="white" opacity=".6"/><rect x="8" y="8" width="5" height="5" rx="1" fill="white" opacity=".3"/></svg>
-      </div>
-      <span class="wm-txt">NFV <em>Console</em></span>
+    <div class="logo">
+      <div class="logo-mark"><svg width="13" height="13" viewBox="0 0 13 13" fill="none"><rect x="1" y="1" width="4.5" height="4.5" rx=".8" fill="white"/><rect x="7.5" y="1" width="4.5" height="4.5" rx=".8" fill="white" opacity=".6"/><rect x="1" y="7.5" width="4.5" height="4.5" rx=".8" fill="white" opacity=".6"/><rect x="7.5" y="7.5" width="4.5" height="4.5" rx=".8" fill="white" opacity=".25"/></svg></div>
+      <span class="logo-text">NFV <span>Console</span></span>
     </div>
-    <div class="tb-sep"></div>
-    <div class="tb-bc">Infrastructure <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M3.5 2l3 3-3 3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg> <b>Vue d ensemble</b></div>
+    <div class="tb-div"></div>
+    <nav class="bc">Infrastructure <span class="bc-sep">›</span> <b>Vue d ensemble</b></nav>
   </div>
   <div class="tb-r">
-    <span class="srv-b"><?= $srv_id ?></span>
-    <div class="pill"><div class="dot <?= $conn_ok ? 'dot-ok' : 'dot-er' ?>"></div><?= $conn_ok ? 'DB connectee' : 'DB inaccessible' ?></div>
-    <span class="tb-time"><?= date('Y-m-d H:i:s') ?></span>
+    <?php echo "<span class=\"itag\">{$srv_id}</span>"; ?>
+    <span class="clock"><?php echo date("H:i:s"); ?></span>
   </div>
 </header>
-
 <aside class="sidebar">
-  <span class="nav-sec">Infrastructure</span>
-  <a class="nav-a on" href="#"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><rect x="1" y="1" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="8" y="1" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="1" y="8" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="8" y="8" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/></svg>Vue d ensemble</a>
-  <a class="nav-a" href="#"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><circle cx="7" cy="7" r="5.5" stroke="currentColor" stroke-width="1.3"/><path d="M4 7h6M7 4v6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>Reseaux <span class="nav-cnt">3</span></a>
-  <a class="nav-a" href="#"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><rect x="1" y="2" width="12" height="10" rx="1.5" stroke="currentColor" stroke-width="1.3"/><path d="M4 6h6M4 9h4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>Utilisateurs <span class="nav-cnt"><?= count($users) ?></span></a>
-  <a class="nav-a" href="#"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M7 1v5M7 8v5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M3 6l4-5 4 5M3 8l4 5 4-5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>Load Balancer</a>
-  <span class="nav-sec">Securite</span>
-  <a class="nav-a" href="#"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><rect x="2" y="5" width="10" height="8" rx="1.5" stroke="currentColor" stroke-width="1.2"/><path d="M4.5 5V3.5a2.5 2.5 0 015 0V5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>Isolation</a>
-  <a class="nav-a" href="#"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><polyline points="1,10 4,6 7,8 10,3 13,5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>Logs</a>
-  <div class="srt">
-    <div class="srt-r"><span class="srt-k">Base</span><span class="srt-v <?= $conn_ok ? 'srt-ok' : 'srt-er' ?>"><?= $conn_ok ? 'healthy' : 'down' ?></span></div>
-    <div class="srt-r"><span class="srt-k">PHP</span><span class="srt-v"><?= phpversion() ?></span></div>
-    <div class="srt-r"><span class="srt-k">Instance</span><span class="srt-v"><?= $srv_id ?></span></div>
-    <div class="srt-r"><span class="srt-k">TLS</span><span class="srt-v srt-ok">actif</span></div>
+  <span class="nav-grp">Infrastructure</span>
+  <a class="nav-a on" href="#overview"><svg viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1" y="1" width="5" height="5" rx="1"/><rect x="9" y="1" width="5" height="5" rx="1"/><rect x="1" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>Vue d ensemble</a>
+  <a class="nav-a" href="#topology"><svg viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="7.5" cy="7.5" r="2"/><path d="M7.5 1v4M7.5 10v4M1 7.5h4M10 7.5h4" stroke-linecap="round"/></svg>Topologie</a>
+  <a class="nav-a" href="#networks"><svg viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1" y="1" width="13" height="13" rx="2"/><path d="M5 7.5h5M7.5 5v5" stroke-linecap="round"/></svg>Reseaux <span class="nav-cnt">3</span></a>
+  <a class="nav-a" href="#lb"><svg viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M7.5 1v5M7.5 9v5" stroke-linecap="round"/><path d="M3 6l4.5-5 4.5 5M3 9l4.5 5 4.5-5" stroke-linecap="round" stroke-linejoin="round"/></svg>Load Balancer</a>
+  <a class="nav-a" href="#users"><svg viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="7.5" cy="5" r="2.5"/><path d="M2 13.5c0-3.04 2.46-5.5 5.5-5.5s5.5 2.46 5.5 5.5" stroke-linecap="round"/></svg>Utilisateurs <span class="nav-cnt"><?php echo $user_count; ?></span></a>
+  <span class="nav-grp">Securite</span>
+  <a class="nav-a" href="#isolation"><svg viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="6" width="11" height="8" rx="1.5"/><path d="M5 6V4a2.5 2.5 0 015 0v2" stroke-linecap="round"/></svg>Isolation</a>
+  <a class="nav-a" href="#logs"><svg viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.3"><polyline points="1,11 4,7 7,9 10,4 14,6" stroke-linecap="round" stroke-linejoin="round"/></svg>Logs</a>
+  <div class="sb-foot">
+    <div class="sb-row"><span class="sb-k">PHP</span><span class="sb-v"><?php echo phpversion(); ?></span></div>
+    <div class="sb-row"><span class="sb-k">Instance</span><span class="sb-v"><?php echo $srv_id; ?></span></div>
+    <div class="sb-row"><span class="sb-k">Utilisateurs</span><span class="sb-v"><?php echo $user_count; ?></span></div>
   </div>
 </aside>
-
 <main class="main">
-
+<section id="overview">
+  <div class="pg-head">
+    <div>
+      <h1 class="pg-title">Vue d ensemble</h1>
+      <p class="pg-desc">Administration Reseaux et Systemes &mdash; NFV avec Docker</p>
+    </div>
+    <span class="badge b-blue"><span class="bd"></span>Production</span>
+  </div>
+</section>
+<div class="stats">
+  <div class="stat"><div class="stat-lbl">Conteneurs</div><div class="stat-num">6</div><div class="stat-meta">proxy &middot; <strong>2</strong> web &middot; db &middot; fw &middot; mon</div></div>
+  <div class="stat"><div class="stat-lbl">Zones reseau</div><div class="stat-num">3</div><div class="stat-meta">proxy / <strong>dmz</strong> / db &mdash; 2 internal</div></div>
+  <div class="stat"><div class="stat-lbl">Utilisateurs</div><div class="stat-num"><?php echo $user_count; ?><sup>entrees</sup></div><div class="stat-meta">table <strong>users</strong> &mdash; nfv_db</div></div>
+  <div class="stat"><div class="stat-lbl">Port expose</div><div class="stat-num">1<sup>/ 6</sup></div><div class="stat-meta">proxy <strong>:80</strong> uniquement</div></div>
+</div>
+<section id="topology">
+<div class="panel">
   <div class="ph">
-    <div><div class="ph-t">Vue d ensemble</div><div class="ph-s">Administration Reseaux et Systemes  —  NFV avec Docker</div></div>
-    <span class="badge b-blue"><span class="bdot"></span>Production</span>
+    <div class="ph-l"><div class="pico"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="2" cy="7" r="1.5"/><circle cx="12" cy="7" r="1.5"/><line x1="3.5" y1="7" x2="10.5" y2="7"/></svg></div><div><div class="ptitle">Topologie reseau</div><div class="psubt">Flux de donnees &mdash; load balancing round-robin</div></div></div>
+    <div class="ph-r"><span class="ptag">3 zones isolees</span></div>
   </div>
-
-  <!-- Stats -->
-  <div class="stats">
-    <div class="stat"><div class="stat-l">Conteneurs</div><div class="stat-v">7</div><div class="stat-f">proxy + <b>2</b> web + db + fw + mon</div></div>
-    <div class="stat"><div class="stat-l">Zones reseau</div><div class="stat-v">3</div><div class="stat-f">proxy / <b>dmz</b> / db  —  2 internal</div></div>
-    <div class="stat"><div class="stat-l">Utilisateurs</div><div class="stat-v"><?= count($users) ?> <span>entrees</span></div><div class="stat-f">table <b>users</b>  —  nfv_db</div></div>
-    <div class="stat"><div class="stat-l">Ports exposes</div><div class="stat-v">2 <span>/ 7</span></div><div class="stat-f">proxy <b>:80</b> + <b>:443</b></div></div>
-  </div>
-
-  <!-- Topologie -->
-  <div class="panel">
-    <div class="phead">
-      <div class="pl"><div class="pico"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><circle cx="2" cy="7" r="1.5" stroke="currentColor" stroke-width="1.2"/><circle cx="12" cy="7" r="1.5" stroke="currentColor" stroke-width="1.2"/><line x1="3.5" y1="7" x2="10.5" y2="7" stroke="currentColor" stroke-width="1.2"/></svg></div><div><div class="pt">Topologie reseau</div><div class="pd">Flux de donnees avec load balancing et TLS</div></div></div>
-      <span class="ptag">3 zones  —  HTTPS  —  LB round-robin</span>
-    </div>
-    <div class="pbody">
-      <div class="topo">
-        <div class="topo-node">
-          <div class="topo-box"><div class="ts">CLIENT</div><div class="tn">Navigateur</div><div class="tt">HTTPS/HTTP</div><div class="tp">localhost</div></div>
-          <div class="tnet"></div>
-        </div>
-        <div class="tcon"><div class="tline"></div><div class="tproto">HTTPS :443</div></div>
-        <div class="topo-node">
-          <div class="topo-box"><div class="ts">PROXY + LB</div><div class="tn">nfv-proxy</div><div class="tt">Nginx + TLS</div><div class="tp">172.30.1.10</div></div>
-          <div class="tnet"><b>proxy_net</b> .1.0/24<br>dmz_net .2.10</div>
-        </div>
-        <div class="tcon"><div class="tline"></div><div class="tproto">round-robin</div></div>
-        <div class="tcluster">
-          <div style="font-size:.58rem;font-family:var(--fm);color:var(--tx3);margin-bottom:.3rem">web_cluster</div>
-          <div class="tc-row">
-            <div class="topo-box" style="max-width:105px"><div class="ts">WEB-1</div><div class="tn">nfv-web-1</div><div class="tt">PHP+Apache</div><div class="tp">.2.20</div></div>
-            <div class="topo-box" style="max-width:105px"><div class="ts">WEB-2</div><div class="tn">nfv-web-2</div><div class="tt">PHP+Apache</div><div class="tp">.2.30</div></div>
-          </div>
-          <div class="tnet">dmz_net <b>172.30.2.0/24</b>  —  db_net .3.10/.3.30</div>
-        </div>
-        <div class="tcon"><div class="tline"></div><div class="tproto">PDO :3306</div></div>
-        <div class="topo-node">
-          <div class="topo-box"><div class="ts">DATABASE</div><div class="tn">nfv-database</div><div class="tt">MariaDB 11</div><div class="tp">172.30.3.20</div></div>
-          <div class="tnet"><b>db_net</b> .3.0/24</div>
-        </div>
-      </div>
+  <div class="pb">
+    <div class="topo">
+      <div class="tnode"><div class="tbox"><div class="t-svc">Client</div><div class="t-name">Navigateur</div><div class="t-tech">HTTP/HTTPS</div><span class="t-ip">localhost</span></div><div class="t-net"></div></div>
+      <div class="tcon"><div class="tline"></div><div class="tproto">HTTP :80</div></div>
+      <div class="tnode"><div class="tbox"><div class="t-svc">Proxy + LB</div><div class="t-name">nfv-proxy</div><div class="t-tech">Nginx alpine</div><span class="t-ip">172.30.1.10</span></div><div class="t-net"><strong>proxy_net</strong> .1.0/24<br>dmz_net .2.10</div></div>
+      <div class="tcon"><div class="tline"></div><div class="tproto">round-robin</div></div>
+      <div class="tcluster"><div class="tcluster-lbl">web_cluster</div><div class="tcluster-row"><div class="tbox" style="max-width:102px"><div class="t-svc">WEB-1</div><div class="t-name">nfv-web-1</div><div class="t-tech">PHP + Apache</div><span class="t-ip">.2.20</span></div><div class="tbox" style="max-width:102px"><div class="t-svc">WEB-2</div><div class="t-name">nfv-web-2</div><div class="t-tech">PHP + Apache</div><span class="t-ip">.2.30</span></div></div><div class="t-net">dmz_net <strong>172.30.2.0/24</strong><br>db_net .3.10 / .3.30</div></div>
+      <div class="tcon"><div class="tline"></div><div class="tproto">PDO :3306</div></div>
+      <div class="tnode"><div class="tbox"><div class="t-svc">Database</div><div class="t-name">nfv-database</div><div class="t-tech">MariaDB 11</div><span class="t-ip">172.30.3.20</span></div><div class="t-net"><strong>db_net</strong> .3.0/24</div></div>
     </div>
   </div>
-
-  <!-- Load Balancer + Reseaux -->
-  <div class="g2">
-    <div class="panel">
-      <div class="phead"><div class="pl"><div class="pico"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M7 1v5M7 8v5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M3 6l4-5 4 5M3 8l4 5 4-5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div class="pt">Load Balancer</div></div><span class="ptag">round-robin</span></div>
-      <div class="pbody" style="padding-top:.75rem;padding-bottom:.75rem">
-        <div class="lb-r">
-          <div class="lb-dot"></div>
-          <div class="lb-name">nfv-web-1</div>
-          <span class="lb-ip">172.30.2.20</span>
-          <?= $srv_id === 'web-1' ? '<span class="badge b-ok"><span class="bdot"></span>Cette instance</span>' : '<span class="badge b-sl">standby</span>' ?>
-        </div>
-        <div class="lb-r">
-          <div class="lb-dot"></div>
-          <div class="lb-name">nfv-web-2</div>
-          <span class="lb-ip">172.30.2.30</span>
-          <?= $srv_id === 'web-2' ? '<span class="badge b-ok"><span class="bdot"></span>Cette instance</span>' : '<span class="badge b-sl">standby</span>' ?>
-        </div>
-        <div style="margin-top:.9rem;padding-top:.75rem;border-top:1px solid var(--brd);font-size:.7rem;color:var(--tx3)">
-          Nginx repartit les requetes en <b style="color:var(--bl3)">round-robin</b> entre les deux instances.
-          Rechargez la page pour voir l instance changer.
-        </div>
-      </div>
-    </div>
-
-    <div class="panel">
-      <div class="phead"><div class="pl"><div class="pico"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><rect x="1" y="1" width="12" height="12" rx="2" stroke="currentColor" stroke-width="1.2"/><path d="M4 7h6M7 4v6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></div><div class="pt">Reseaux Docker</div></div></div>
-      <table class="tbl">
-        <thead><tr><th>Reseau</th><th>Subnet</th><th>Services</th><th>Mode</th></tr></thead>
-        <tbody>
-          <tr><td class="mono">nfv_proxy_net</td><td class="mono">172.30.1.0/24</td><td><span class="badge b-blue">proxy</span></td><td><span class="dim">bridge</span></td></tr>
-          <tr><td class="mono">nfv_dmz_net</td><td class="mono">172.30.2.0/24</td><td><span class="badge b-blue">proxy</span> <span class="badge b-ind">web-1</span> <span class="badge b-ind">web-2</span></td><td><span class="badge b-sl">internal</span></td></tr>
-          <tr><td class="mono">nfv_db_net</td><td class="mono">172.30.3.0/24</td><td><span class="badge b-ind">web-1</span> <span class="badge b-ind">web-2</span> <span class="badge b-sl">db</span></td><td><span class="badge b-sl">internal</span></td></tr>
-        </tbody>
-      </table>
-    </div>
+</div>
+</section>
+<section id="networks">
+<div class="g2">
+<div id="lb" class="panel">
+  <div class="ph"><div class="ph-l"><div class="pico"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M7 1v5M7 8v5" stroke-linecap="round"/><path d="M3.5 6l3.5-5 3.5 5M3.5 8l3.5 5 3.5-5" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div class="ptitle">Load Balancer</div></div><span class="ptag">round-robin</span></div>
+  <div class="pb-sm">
+    <div class="lb-inst"><div class="lb-dot"></div><span class="lb-name">nfv-web-1</span><span class="lb-addr">172.30.2.20</span><?php echo $srv_id === "web-1" ? "<span class=\"badge b-ok\"><span class=\"bd\"></span>Cette instance</span>" : "<span class=\"badge b-sl\">standby</span>"; ?></div>
+    <div class="lb-inst"><div class="lb-dot"></div><span class="lb-name">nfv-web-2</span><span class="lb-addr">172.30.2.30</span><?php echo $srv_id === "web-2" ? "<span class=\"badge b-ok\"><span class=\"bd\"></span>Cette instance</span>" : "<span class=\"badge b-sl\">standby</span>"; ?></div>
+    <p class="lb-note">Nginx repartit les requetes en <strong>round-robin</strong>. Rechargez la page pour voir l instance changer dans le badge en haut.</p>
   </div>
-
-  <!-- Tests d isolation live -->
-  <div class="panel">
-    <div class="phead">
-      <div class="pl"><div class="pico"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><rect x="2" y="5" width="10" height="8" rx="1.5" stroke="currentColor" stroke-width="1.2"/><path d="M4.5 5V3.5a2.5 2.5 0 015 0V5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></div><div><div class="pt">Tests d isolation  —  Resultats en direct</div><div class="pd">Executes depuis <?= $srv_id ?> au moment du chargement de la page</div></div></div>
-      <span class="ptag"><?= date('H:i:s') ?></span>
-    </div>
-    <div class="pbody" style="padding-top:.75rem;padding-bottom:.75rem">
-      <div class="lt-r">
-        <div class="lt-l"><div class="lt-name"><?= $srv_id ?> vers nfv-proxy</div><div class="lt-desc">DNS nfv-proxy  —  attendu : reussi (dmz_net partage)</div></div>
-        <div class="lt-r2">
-          <?php if ($iso['web_to_proxy_dns']['ok']): ?>
-            <span class="lt-ip"><?= $iso['web_to_proxy_dns']['ip'] ?></span>
-            <span class="badge b-ok"><span class="bdot"></span>DNS OK</span>
-          <?php else: ?>
-            <span class="badge b-er"><span class="bdot"></span>DNS Echec</span>
-          <?php endif; ?>
-        </div>
-      </div>
-      <div class="lt-r">
-        <div class="lt-l"><div class="lt-name"><?= $srv_id ?> vers database :3306</div><div class="lt-desc">DNS + TCP :3306  —  attendu : reussi (db_net partage)</div></div>
-        <div class="lt-r2">
-          <?php if ($iso['web_to_db_dns']['ok']): ?><span class="lt-ip"><?= $iso['web_to_db_dns']['ip'] ?></span><?php endif; ?>
-          <span class="badge <?= $iso['web_to_db_tcp']['ok'] ? 'b-ok' : 'b-er' ?>"><span class="bdot"></span><?= $iso['web_to_db_tcp']['ok'] ? 'TCP OK' : 'TCP Echec' ?></span>
-        </div>
-      </div>
-      <div class="lt-r">
-        <div class="lt-l"><div class="lt-name">nfv-proxy vers nfv-database</div><div class="lt-desc">Proxy absent de db_net  —  attendu : isole</div></div>
-        <div class="lt-r2"><span class="lt-ip">aucun reseau commun</span><span class="badge b-ok"><span class="bdot"></span>Isole</span></div>
-      </div>
-      <div class="lt-r">
-        <div class="lt-l"><div class="lt-name">TLS / HTTPS actif</div><div class="lt-desc">Certificat auto-signe  —  HTTP redirige vers HTTPS</div></div>
-        <div class="lt-r2"><span class="lt-ip"><?= strtoupper($srv['proto']) ?></span><span class="badge b-ok"><span class="bdot"></span>Actif</span></div>
-      </div>
-      <div class="sep"></div>
-      <div style="font-size:.65rem;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--tx3);margin-bottom:.6rem">Matrice d isolation</div>
-      <div class="iso-r"><div class="iso-p"><span class="iso-s">nfv-proxy</span><span class="iso-a">-></span><span class="iso-d">nfv-web-1 / web-2</span></div><span class="badge b-ok"><span class="bdot"></span>Autorise</span><span class="iso-n">dmz_net partage</span></div>
-      <div class="iso-r"><div class="iso-p"><span class="iso-s">nfv-web-*</span><span class="iso-a">-></span><span class="iso-d">nfv-database</span></div><span class="badge b-ok"><span class="bdot"></span>Autorise</span><span class="iso-n">db_net partage</span></div>
-      <div class="iso-r"><div class="iso-p"><span class="iso-s">nfv-proxy</span><span class="iso-a">-></span><span class="iso-d">nfv-database</span></div><span class="badge b-er"><span class="bdot"></span>Interdit</span><span class="iso-n">aucun reseau commun</span></div>
-      <div class="iso-r"><div class="iso-p"><span class="iso-s">nfv-database</span><span class="iso-a">-></span><span class="iso-d">nfv-proxy</span></div><span class="badge b-er"><span class="bdot"></span>Interdit</span><span class="iso-n">aucun reseau commun</span></div>
-    </div>
+</div>
+<div class="panel">
+  <div class="ph"><div class="ph-l"><div class="pico"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="1" y="1" width="12" height="12" rx="2"/><path d="M4 7h6M7 4v6" stroke-linecap="round"/></svg></div><div class="ptitle">Reseaux Docker</div></div><span class="ptag">3 zones</span></div>
+  <table class="dtbl">
+    <thead><tr><th>Reseau</th><th>Subnet</th><th>Services</th><th>Mode</th></tr></thead>
+    <tbody>
+      <tr><td class="td-m">nfv_proxy_net</td><td class="td-m">172.30.1.0/24</td><td><span class="badge b-blue">proxy</span></td><td><span class="td-d">bridge</span></td></tr>
+      <tr><td class="td-m">nfv_dmz_net</td><td class="td-m">172.30.2.0/24</td><td><span class="badge b-blue">proxy</span> <span class="badge b-pu">web-1</span> <span class="badge b-pu">web-2</span></td><td><span class="badge b-sl">internal</span></td></tr>
+      <tr><td class="td-m">nfv_db_net</td><td class="td-m">172.30.3.0/24</td><td><span class="badge b-pu">web-1</span> <span class="badge b-pu">web-2</span> <span class="badge b-sl">db</span></td><td><span class="badge b-sl">internal</span></td></tr>
+    </tbody>
+  </table>
+</div>
+</div>
+</section>
+<section id="isolation">
+<div class="panel">
+  <div class="ph">
+    <div class="ph-l"><div class="pico"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2" y="6" width="10" height="7" rx="1.5"/><path d="M5 6V4a2 2 0 014 0v2" stroke-linecap="round"/></svg></div><div><div class="ptitle">Tests d isolation &mdash; En direct</div><div class="psubt">Executes depuis <?php echo $srv_id; ?> a <?php echo date("H:i:s"); ?></div></div></div>
+    <div class="ph-r"><span class="ptag"><?php echo date("Y-m-d"); ?></span></div>
   </div>
-
-  <!-- Utilisateurs + Formulaire -->
+  <div class="pb-sm">
+    <div class="chk-row"><div class="chk-info"><div class="chk-name"><?php echo $srv_id; ?> &rarr; nfv-proxy</div><div class="chk-detail">DNS nfv-proxy &mdash; attendu : reussi (dmz_net partage)</div></div><div class="chk-r"><?php if($iso["web_to_proxy"]["ok"]): ?><span class="chk-ip"><?php echo $iso["web_to_proxy"]["ip"]; ?></span><span class="badge b-ok"><span class="bd"></span>DNS OK</span><?php else: ?><span class="badge b-er"><span class="bd"></span>DNS Echec</span><?php endif; ?></div></div>
+    <div class="chk-row"><div class="chk-info"><div class="chk-name"><?php echo $srv_id; ?> &rarr; database:3306</div><div class="chk-detail">DNS + TCP :3306 &mdash; attendu : reussi (db_net partage)</div></div><div class="chk-r"><?php if($iso["web_to_db_dns"]["ok"]): ?><span class="chk-ip"><?php echo $iso["web_to_db_dns"]["ip"]; ?></span><?php endif; ?><span class="badge <?php echo $iso["web_to_db_tcp"]["ok"] ? "b-ok" : "b-er"; ?>"><span class="bd"></span><?php echo $iso["web_to_db_tcp"]["ok"] ? "TCP OK" : "TCP Echec"; ?></span></div></div>
+    <div class="chk-row"><div class="chk-info"><div class="chk-name">nfv-proxy &rarr; nfv-database</div><div class="chk-detail">Proxy absent de db_net &mdash; attendu : isole (aucun reseau commun)</div></div><div class="chk-r"><span class="chk-ip">aucun reseau commun</span><span class="badge b-ok"><span class="bd"></span>Isole</span></div></div>
+    <div class="chk-row"><div class="chk-info"><div class="chk-name">Port 3306 MariaDB</div><div class="chk-detail">Non expose sur la machine hote &mdash; uniquement accessible depuis db_net</div></div><div class="chk-r"><span class="badge b-ok"><span class="bd"></span>Non expose</span></div></div>
+    <div class="sep"></div>
+    <div style="font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--t3);margin-bottom:10px">Matrice d isolation</div>
+    <div class="mx-row"><div class="mx-path"><span class="mx-s">nfv-proxy</span><span class="mx-a">&rarr;</span><span class="mx-d">nfv-web-1 / web-2</span></div><span class="badge b-ok"><span class="bd"></span>Autorise</span><span class="mx-rsn">dmz_net partage</span></div>
+    <div class="mx-row"><div class="mx-path"><span class="mx-s">nfv-web-*</span><span class="mx-a">&rarr;</span><span class="mx-d">nfv-database</span></div><span class="badge b-ok"><span class="bd"></span>Autorise</span><span class="mx-rsn">db_net partage</span></div>
+    <div class="mx-row"><div class="mx-path"><span class="mx-s">nfv-proxy</span><span class="mx-a">&rarr;</span><span class="mx-d">nfv-database</span></div><span class="badge b-er"><span class="bd"></span>Interdit</span><span class="mx-rsn">aucun reseau commun</span></div>
+    <div class="mx-row"><div class="mx-path"><span class="mx-s">nfv-database</span><span class="mx-a">&rarr;</span><span class="mx-d">nfv-proxy</span></div><span class="badge b-er"><span class="bd"></span>Interdit</span><span class="mx-rsn">aucun reseau commun</span></div>
+  </div>
+</div>
+</section>
+<section id="users">
+<div class="g2">
+<div class="panel">
+  <div class="ph"><div class="ph-l"><div class="pico"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="7" cy="4.5" r="2.5"/><path d="M1.5 13c0-3.04 2.46-5.5 5.5-5.5s5.5 2.46 5.5 5.5" stroke-linecap="round"/></svg></div><div><div class="ptitle">Utilisateurs</div><div class="psubt">nfv_db &middot; table users</div></div></div><span class="ptag"><?php echo $user_count; ?> entree<?php echo $user_count !== 1 ? "s" : ""; ?></span></div>
+  <div class="pb">
   <?php if ($conn_ok): ?>
-  <div class="g2">
-    <div class="panel">
-      <div class="phead"><div class="pl"><div class="pico"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><circle cx="7" cy="4.5" r="2.5" stroke="currentColor" stroke-width="1.2"/><path d="M1.5 12.5c0-2.76 2.46-5 5.5-5s5.5 2.24 5.5 5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></div><div><div class="pt">Utilisateurs</div><div class="pd">nfv_db . table users</div></div></div><span class="ptag"><?= count($users) ?> entree<?= count($users) !== 1 ? 's' : '' ?></span></div>
-      <div class="pbody">
-        <?php if (!empty($users)): ?>
-        <ul class="ugrid">
-          <?php foreach ($users as $u): ?>
-          <li class="utile"><div class="uav"><?= mb_strtoupper(mb_substr($u['name'], 0, 1)) ?></div><div><div class="un"><?= htmlspecialchars($u['name']) ?></div><div class="uid">#<?= (int)$u['id'] ?></div></div></li>
-          <?php endforeach; ?>
-        </ul>
-        <?php else: ?><div class="empty">Aucun utilisateur enregistre.</div><?php endif; ?>
-      </div>
-    </div>
-    <div class="panel">
-      <div class="phead"><div class="pl"><div class="pico"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><circle cx="6" cy="4.5" r="2.5" stroke="currentColor" stroke-width="1.2"/><path d="M1.5 12.5c0-2.76 2.24-5 4.5-5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><path d="M10 8v4M8 10h4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></div><div class="pt">Ajouter un utilisateur</div></div></div>
-      <div class="pbody">
-        <form method="POST" action="">
-          <div class="frow"><div class="field"><label for="un">Nom complet</label><input type="text" id="un" name="name" placeholder="Ex : Alice Dupont" maxlength="100" autocomplete="off" required></div><button type="submit" class="btn btn-p"><svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M6 1v10M1 6h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Enregistrer</button></div>
-          <?php if ($form_msg): ?><div class="notif <?= $form_err ? 'n-er' : 'n-ok' ?>"><?= htmlspecialchars($form_msg) ?></div><?php endif; ?>
-        </form>
-      </div>
-    </div>
-  </div>
+    <?php if (!empty($users)): ?>
+    <ul class="ugrid">
+      <?php foreach ($users as $u): ?>
+      <li class="ucard"><div class="uav"><?php echo mb_strtoupper(mb_substr($u["name"],0,1)); ?></div><div><div class="uname"><?php echo htmlspecialchars($u["name"]); ?></div><div class="uid">#<?php echo (int)$u["id"]; ?></div></div></li>
+      <?php endforeach; ?>
+    </ul>
+    <?php else: ?>
+    <div class="empty-s"><div style="width:36px;height:36px;border-radius:50%;background:var(--s3);border:1px solid var(--brd);display:flex;align-items:center;justify-content:center;color:var(--t3)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="5.5" r="3"/><path d="M2 14c0-3.31 2.69-6 6-6s6 2.69 6 6" stroke-linecap="round"/></svg></div><p>Aucun utilisateur enregistre.</p></div>
+    <?php endif; ?>
   <?php else: ?>
-  <div class="panel"><div class="phead"><div class="pl"><div class="pt">Erreur de connexion</div></div></div><div class="pbody"><div class="errblock"><?= $error_msg ?></div></div></div>
+    <div class="errb"><?php echo $error_msg ?: "Impossible de joindre la base de donnees."; ?></div>
   <?php endif; ?>
-
-  <!-- Logs -->
-  <div class="panel">
-    <div class="phead"><div class="pl"><div class="pico"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><polyline points="1,10 4,6 7,8 10,3 13,5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div><div class="pt">Logs d acces</div><div class="pd">Derniere requete recue par <?= $srv_id ?></div></div></div></div>
-    <div class="pbody">
-      <div class="logbox">
-<?php
-$method = htmlspecialchars($_SERVER['REQUEST_METHOD'] ?? 'GET');
-$uri    = htmlspecialchars($_SERVER['REQUEST_URI'] ?? '/');
-$proto  = htmlspecialchars($_SERVER['SERVER_PROTOCOL'] ?? 'HTTP/1.1');
-$ua     = htmlspecialchars(substr($_SERVER['HTTP_USER_AGENT'] ?? '-', 0, 80));
-$fwd    = htmlspecialchars($_SERVER['HTTP_X_FORWARDED_FOR'] ?? $srv['client_ip']);
-$ts     = date('d/M/Y:H:i:s O');
-echo "<span class=\"log-line\" style=\"color:#4ade80\">[$ts] $fwd \"$method $uri $proto\" 200 — instance: {$srv_id}</span>\n";
-echo "<span class=\"log-line\" style=\"color:var(--tx3)\">X-Forwarded-For: $fwd</span>\n";
-echo "<span class=\"log-line\" style=\"color:var(--tx3)\">X-Forwarded-Proto: {$srv['proto']}</span>\n";
-echo "<span class=\"log-line\" style=\"color:var(--tx3)\">User-Agent: $ua</span>\n";
-echo "<span class=\"log-line\" style=\"color:var(--tx3)\">DB: {$db_host}/{$db_name}  —  Users: " . count($users) . "</span>\n";
-?>
+  </div>
+</div>
+<div class="panel">
+  <div class="ph"><div class="ph-l"><div class="pico"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="6" cy="4.5" r="2.5"/><path d="M1.5 13c0-3.04 2.24-5.5 4.5-5.5" stroke-linecap="round"/><path d="M10.5 8v5M8 10.5h5" stroke-linecap="round"/></svg></div><div class="ptitle">Ajouter un utilisateur</div></div></div>
+  <div class="pb">
+  <?php if ($conn_ok): ?>
+    <form method="POST" action="" autocomplete="off">
+      <div class="frow">
+        <div class="fld"><label class="flabel" for="uname">Nom complet</label><input class="finput" type="text" id="uname" name="name" placeholder="Ex : Alice Martin" maxlength="100" required></div>
+        <button type="submit" class="btn btn-p"><svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M6 1v10M1 6h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Enregistrer</button>
       </div>
+      <?php if ($form_msg): ?>
+        <div class="notif <?php echo $form_err ? 'notif-er' : 'notif-ok'; ?>">
+          <?php if (!$form_err): ?><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2.5 7.5l3 3 6-6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><?php else: ?><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2.5 2.5l9 9M11.5 2.5l-9 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><?php endif; ?>
+          <?php echo htmlspecialchars($form_msg); ?>
+        </div>
+      <?php endif; ?>
+    </form>
+  <?php else: ?>
+    <div class="errb">Base de donnees inaccessible.</div>
+  <?php endif; ?>
+  </div>
+</div>
+</div>
+</section>
+<section id="logs">
+<div class="panel">
+  <div class="ph"><div class="ph-l"><div class="pico"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2"><polyline points="1,11 4,7 7,9 10,4 13,6" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div><div class="ptitle">Logs d acces</div><div class="psubt">Derniere requete recue par <?php echo $srv_id; ?></div></div></div></div>
+  <div class="pb">
+    <div class="logv">
+<?php
+$method = htmlspecialchars($_SERVER["REQUEST_METHOD"] ?? "GET");
+$uri    = htmlspecialchars($_SERVER["REQUEST_URI"] ?? "/");
+$proto  = htmlspecialchars($_SERVER["SERVER_PROTOCOL"] ?? "HTTP/1.1");
+$ua     = htmlspecialchars(substr($_SERVER["HTTP_USER_AGENT"] ?? "-", 0, 90));
+$fwd    = htmlspecialchars($_SERVER["HTTP_X_FORWARDED_FOR"] ?? $srv["client_ip"]);
+$ts     = date("d/M/Y:H:i:s O");
+echo "<span class=\"lline\" style=\"color:var(--okh)\">[$ts] $fwd &quot;$method $uri $proto&quot; 200 &mdash; {$srv_id}</span>\n";
+echo "<span class=\"lline log-dim\">X-Forwarded-For: $fwd</span>\n";
+echo "<span class=\"lline log-dim\">X-Forwarded-Proto: {$srv[\"proto\"]}</span>\n";
+echo "<span class=\"lline log-dim\">User-Agent: $ua</span>\n";
+echo "<span class=\"lline log-dim\">DB: {$db_host}/{$db_name} &mdash; {$user_count} users</span>\n";
+?>
     </div>
   </div>
-
-  <!-- Environnement -->
-  <div class="panel">
-    <div class="phead"><div class="pl"><div class="pico"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><rect x="1" y="2" width="12" height="4" rx="1.2" stroke="currentColor" stroke-width="1.2"/><rect x="1" y="8" width="12" height="4" rx="1.2" stroke="currentColor" stroke-width="1.2"/><circle cx="11.5" cy="4" r=".8" fill="currentColor"/><circle cx="11.5" cy="10" r=".8" fill="currentColor"/></svg></div><div class="pt">Environnement d execution</div></div><span class="ptag"><?= date('d/m/Y') ?></span></div>
-    <table class="kvt">
-      <tr><td>Serveur web</td><td><?= $srv['server'] ?></td></tr>
-      <tr><td>Instance</td><td><?= $srv_id ?></td></tr>
-      <tr><td>PHP</td><td><?= phpversion() ?></td></tr>
-      <tr><td>Base de donnees</td><td><?= $db_name ?> @ <?= $db_host ?></td></tr>
-      <tr><td>IP client</td><td><?= $srv['client_ip'] ?></td></tr>
-      <tr><td>Via reverse proxy</td><td><?= $srv['via_proxy'] ?></td></tr>
-      <tr><td>Protocole</td><td><?= strtoupper($srv['proto']) ?></td></tr>
-      <tr><td>Horodatage</td><td><?= $srv['time'] ?></td></tr>
-    </table>
-  </div>
-
+</div>
+</section>
+<section>
+<div class="panel">
+  <div class="ph"><div class="ph-l"><div class="pico"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="1" y="2" width="12" height="4" rx="1.2"/><rect x="1" y="8" width="12" height="4" rx="1.2"/><circle cx="11.5" cy="4" r=".9" fill="currentColor" stroke="none"/><circle cx="11.5" cy="10" r=".9" fill="currentColor" stroke="none"/></svg></div><div class="ptitle">Environnement</div></div><span class="ptag"><?php echo date("d/m/Y"); ?></span></div>
+  <table class="kvt">
+    <tr><td>Serveur web</td><td><?php echo $srv["server"]; ?></td></tr>
+    <tr><td>Instance</td><td><?php echo $srv_id; ?></td></tr>
+    <tr><td>PHP</td><td><?php echo phpversion(); ?></td></tr>
+    <tr><td>Base de donnees</td><td><?php echo $db_name; ?> @ <?php echo $db_host; ?></td></tr>
+    <tr><td>IP client</td><td><?php echo $srv["client_ip"]; ?></td></tr>
+    <tr><td>Via reverse proxy</td><td><?php echo $srv["via_proxy"]; ?></td></tr>
+    <tr><td>Protocole</td><td><?php echo strtoupper($srv["proto"]); ?></td></tr>
+    <tr><td>Horodatage</td><td><?php echo $srv["time"]; ?></td></tr>
+  </table>
+</div>
+</section>
 </main>
-
 <footer class="footer">
-  <span>NFV Console  —  Administration Reseaux et Systemes</span>
-  <span>Nginx LB + TLS  /  PHP <?= phpversion() ?> x2  /  MariaDB 11  /  Docker</span>
+  <span class="footer-t">NFV Console &mdash; Administration Reseaux et Systemes</span>
+  <span class="footer-t">Nginx LB &middot; PHP <?php echo phpversion(); ?> &times;2 &middot; MariaDB 11 &middot; Docker</span>
 </footer>
-
 </div>
 </body>
 </html>

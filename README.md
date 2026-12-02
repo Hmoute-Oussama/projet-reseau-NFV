@@ -73,7 +73,7 @@ docker network inspect nfv_proxy_net
 docker network inspect nfv_dmz_net
 docker network inspect nfv_db_net
 
-# 3. Prouver LISOL ATION - doit echouer (proxy pas sur db_net)
+# 3. Prouver L ISOLATION - doit echouer (proxy pas sur db_net)
 docker exec nfv-proxy nslookup nfv-database
 docker exec nfv-proxy ping -c 2 172.30.3.20
 
